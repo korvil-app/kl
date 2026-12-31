@@ -1,0 +1,542 @@
+package br.com.korvil.kl.telinha;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.webkit.ValueCallback;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/**
+ * KORVIL (app único): abre o interno (index do fluxo) numa WebView.
+ * Dentro dele, a bolinha do Kai: tocar nela ativa a telinha do Kai,
+ * que boia sobre qualquer app e abre o playerzinho flutuante arrastável.
+ */
+public class MainActivity extends Activity {
+    static final String INTERNO_URL = "https://korvil-app.github.io/sok/fluxo/index.html";
+    static final String RESERVA_URL = "https://korvil-app.github.io/korvil-app/versoes/apk/interno/index.html";
+    static final String ACAO_ESCOLHER_VIDEO = "br.com.korvil.kl.telinha.ESCOLHER_VIDEO";
+    static final String ACAO_VER_TELA = "br.com.korvil.kl.telinha.VER_TELA";
+    private static final int REQ_TELA = 44;
+    static final String ACAO_ANEXAR = "br.com.korvil.kl.telinha.ANEXAR";
+    static final String ACAO_ASSISTENTE = "br.com.korvil.kl.telinha.ASSISTENTE_APP";
+    private static final int REQ_ANEXO = 45;
+    private static final int REQ_VIDEO = 41;
+    private static final int REQ_ARQUIVO_WEB = 42;
+    private static final int REQ_NOTIFICACAO = 43;
+
+    private WebView web;
+    private TextView status;
+    private boolean tentouReserva;
+    private boolean jaAbriu;
+    private ValueCallback<Uri[]> retornoArquivoWeb;
+    private boolean pediuPermissaoBolha;
+    private boolean telinhaAtivada;
+
+    @Override
+    protected void onCreate(Bundle estado) {
+        super.onCreate(estado);
+
+        FrameLayout raiz = new FrameLayout(this);
+        raiz.setBackgroundColor(Ui.PRETO);
+
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setDatabaseEnabled(true);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setTextZoom(100);
+        web.setBackgroundColor(Ui.PRETO);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                if (status != null) status.setVisibility(View.GONE);
+                // O index do fluxo ocupa a tela toda do app, sem moldura.
+                v.evaluateJavascript(
+                    "(function(){var st=document.createElement('style');"
+                    + "st.textContent='html,body{background:#050607!important;padding:0!important}"
+                    + ".board{width:100%!important;padding:0!important;border-radius:0!important;"
+                    + "background:#050607!important;box-shadow:none!important}"
+                    + ".app{height:100dvh!important;min-height:100dvh!important;border-radius:0!important}"
+                    + ".board-tools,.edit-btn,.del-btn{display:none!important}';"
+                    + "document.head.appendChild(st);"
+                    + "var m=document.getElementById('kaiMini');"
+                    + "if(m&&!m.dataset.telinha){m.dataset.telinha='1';"
+                    + "m.addEventListener('click',function(){"
+                    + "if(window.KorvilApp)KorvilApp.ativarTelinha();});}"
+                    + "})()", null);
+                v.evaluateJavascript(Ui.JS_CHAT, null);
+            }
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest req,
+                                        WebResourceError erro) {
+                if (!req.isForMainFrame()) return;
+                if (!tentouReserva) {
+                    // Reserva: o index original na pasta fluxo do S.O.K.
+                    tentouReserva = true;
+                    if (status != null) status.setText(
+                            "Carregando o index do fluxo…");
+                    v.loadUrl(RESERVA_URL);
+                } else if (status != null) {
+                    status.setVisibility(View.VISIBLE);
+                    status.setText("Não carregou o index do fluxo. Confere a internet "
+                            + "e toca aqui para tentar de novo.");
+                }
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest pedido) {
+                // Microfone do mini chat do Kai (botão de falar).
+                pedido.grant(pedido.getResources());
+            }
+            @Override
+            public void onProgressChanged(WebView v, int progresso) {
+                if (status != null && progresso < 100
+                        && status.getVisibility() == View.VISIBLE) {
+                    status.setText("Carregando o index do fluxo… " + progresso + "%");
+                }
+            }
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> retorno,
+                                             FileChooserParams params) {
+                retornoArquivoWeb = retorno;
+                try {
+                    startActivityForResult(params.createIntent(), REQ_ARQUIVO_WEB);
+                    return true;
+                } catch (Exception e) {
+                    retornoArquivoWeb = null;
+                    return false;
+                }
+            }
+        });
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface
+            public void ativarTelinha() {
+                runOnUiThread(() -> ativarTelinhaDoKai());
+            }
+            @android.webkit.JavascriptInterface public void falar() {
+                runOnUiThread(() -> servicoVoz(OverlayService.ACAO_FALAR));
+            }
+            @android.webkit.JavascriptInterface public void conversaLive() {
+                runOnUiThread(() -> servicoVoz(OverlayService.ACAO_LIVE));
+            }
+            @android.webkit.JavascriptInterface public void verTela() {
+                runOnUiThread(() -> pedirVerTela());
+            }
+            @android.webkit.JavascriptInterface public void anexar(String tipo) {
+                runOnUiThread(() -> pedirAnexo(tipo));
+            }
+            @android.webkit.JavascriptInterface public void flash(boolean ligar) {
+                Intent i = new Intent(MainActivity.this, OverlayService.class);
+                i.setAction(OverlayService.ACAO_FLASH);
+                i.putExtra("ligar", ligar);
+                runOnUiThread(() -> iniciarServico(i));
+            }
+            @android.webkit.JavascriptInterface public void falarTexto(String texto) {
+                // A resposta falada sai pelo serviço da telinha (dentro e fora).
+                Intent i = new Intent(MainActivity.this, OverlayService.class);
+                i.setAction(OverlayService.ACAO_VOZ);
+                i.putExtra("falar", texto);
+                runOnUiThread(() -> iniciarServico(i));
+            }
+        }, "KorvilApp");
+        raiz.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Aviso de carregamento: nunca tela preta sem explicação.
+        status = new TextView(this);
+        status.setText("Carregando o index do fluxo…");
+        status.setTextColor(0xFFFFFFFF);
+        status.setTextSize(16);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(Ui.dp(this, 24), Ui.dp(this, 24),
+                Ui.dp(this, 24), Ui.dp(this, 24));
+        status.setOnClickListener(v -> {
+            tentouReserva = false;
+            status.setText("Carregando o index do fluxo…");
+            web.loadUrl(INTERNO_URL);
+        });
+        raiz.addView(status, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Sem bolha nativa duplicada: o Kai é o fixo do index.
+
+        setContentView(raiz);
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS",
+                    "android.permission.RECORD_AUDIO"}, REQ_NOTIFICACAO);
+        } else {
+            requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},
+                    REQ_NOTIFICACAO);
+        }
+        oferecerAssistentePrimario();
+
+        TelaService.webApp = web;
+        if (estado == null) web.loadUrl(INTERNO_URL);
+        // Kai ouvindo o nome desde que o aplicativo abre.
+        servicoVoz(OverlayService.ACAO_VOZ);
+        Atualizador.verificar(this);
+        tratarIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        tratarIntent(intent);
+    }
+
+    private void servicoVoz(String acao) {
+        Intent i = new Intent(this, OverlayService.class);
+        i.setAction(acao);
+        iniciarServico(i);
+    }
+
+    private void pedirVerTela() {
+        if (TelaService.aoVivo) {
+            Intent parar = new Intent(this, TelaService.class);
+            parar.setAction(TelaService.ACAO_PARAR); startService(parar);
+            web.evaluateJavascript(
+                    "window.__korvilTelaParou&&window.__korvilTelaParou()", null);
+            Toast.makeText(this, "Kai parou de ver tua tela.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.media.projection.MediaProjectionManager mpm =
+                (android.media.projection.MediaProjectionManager)
+                        getSystemService(MEDIA_PROJECTION_SERVICE);
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_TELA);
+    }
+
+    private void pedirAnexo(String tipo) {
+        Intent i;
+        if ("camera".equals(tipo)) {
+            i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+        } else {
+            i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("galeria".equals(tipo) ? "image/*"
+                    : "video".equals(tipo) ? "video/*"
+                    : "audio".equals(tipo) ? "audio/*" : "*/*");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        try { startActivityForResult(i, REQ_ANEXO); }
+        catch (Exception e) {
+            Toast.makeText(this, "Não achei aplicativo para abrir isso.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void tratarIntent(Intent intent) {
+        if (intent != null && ACAO_ASSISTENTE.equals(intent.getAction())) {
+            Intent servico = new Intent(this, OverlayService.class);
+            servico.setAction(OverlayService.ACAO_ASSISTENTE);
+            iniciarServico(servico);
+            moveTaskToBack(true);
+        } else if (intent != null && ACAO_ANEXAR.equals(intent.getAction())) {
+            pedirAnexo(intent.getStringExtra("tipo"));
+        } else if (intent != null && ACAO_VER_TELA.equals(intent.getAction())) {
+            pedirVerTela();
+        } else if (intent != null && ACAO_ESCOLHER_VIDEO.equals(intent.getAction())) {
+            Intent escolher = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            escolher.addCategory(Intent.CATEGORY_OPENABLE);
+            escolher.setType("video/*");
+            escolher.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(escolher, REQ_VIDEO);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int resultado, Intent dados) {
+        super.onActivityResult(req, resultado, dados);
+        if (req == REQ_ANEXO) {
+            if (resultado == RESULT_OK && dados != null) entregarAnexo(dados);
+        } else if (req == REQ_TELA) {
+            if (resultado == RESULT_OK && dados != null) {
+                Intent servico = new Intent(this, TelaService.class);
+                servico.setAction(TelaService.ACAO_INICIAR);
+                servico.putExtra("codigo", resultado);
+                servico.putExtra("dados", dados);
+                iniciarServico(servico);
+                Toast.makeText(this, "Kai está vendo tua tela ao vivo.",
+                        Toast.LENGTH_LONG).show();
+            }
+        } else if (req == REQ_VIDEO) {
+            if (resultado == RESULT_OK && dados != null && dados.getData() != null) {
+                Uri uri = dados.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(
+                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignorado) { }
+                Intent servico = new Intent(this, OverlayService.class);
+                servico.setAction(OverlayService.ACAO_PLAYER);
+                servico.putExtra(OverlayService.EXTRA_URI, uri.toString());
+                servico.putExtra(OverlayService.EXTRA_POSICAO, 0);
+                iniciarServico(servico);
+                moveTaskToBack(true); // volta para onde estava; o playerzinho fica boiando
+            }
+        } else if (req == REQ_ARQUIVO_WEB && retornoArquivoWeb != null) {
+            Uri[] uris = null;
+            if (resultado == RESULT_OK && dados != null && dados.getData() != null) {
+                uris = new Uri[]{dados.getData()};
+            }
+            retornoArquivoWeb.onReceiveValue(uris);
+            retornoArquivoWeb = null;
+        }
+    }
+
+    /** Dentro do KORVIL: clicar na bolinha do Kai abre o mesmo mini chat do index
+     *  do fluxo (com as APIs já configuradas) e já ativa a bolinha em segundo plano. */
+    private void ativarTelinhaDoKai() {
+        telinhaAtivada = true;
+        if (!Settings.canDrawOverlays(this)) ligarBolhaDoSistema();
+        else Toast.makeText(this,
+                "Telinha do Kai ativada: ao sair do KORVIL, a bolinha dele fica flutuando.",
+                Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pediuPermissaoBolha && Settings.canDrawOverlays(this)) {
+            pediuPermissaoBolha = false;
+            ligarBolhaDoSistema();
+        }
+        if (web != null) {
+            web.onResume();
+            if (jaAbriu) {
+                // Voltou para o primeiro plano: a página do index
+                // aparece de novo dentro do aplicativo, sem tela preta.
+                if (status != null) {
+                    status.setVisibility(View.VISIBLE);
+                    status.setText("Carregando o index do fluxo…");
+                }
+                tentouReserva = false;
+                web.loadUrl(INTERNO_URL);
+            }
+            jaAbriu = true;
+            web.invalidate();
+            web.requestLayout();
+        }
+        {
+            Intent servico = new Intent(this, OverlayService.class);
+            servico.setAction(OverlayService.ACAO_OCULTAR);
+            iniciarServico(servico);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // Saiu do app: a bolinha do Kai aparece fora automaticamente,
+        // sem precisar clicar no Kai antes.
+        telinhaAtivada = true;
+        if (Settings.canDrawOverlays(this)) {
+            Intent servico = new Intent(this, OverlayService.class);
+            servico.setAction(OverlayService.ACAO_BOLHA);
+            iniciarServico(servico);
+        }
+    }
+
+    private void ligarBolhaDoSistema() {
+        if (Settings.canDrawOverlays(this)) {
+            Intent servico = new Intent(this, OverlayService.class);
+            servico.setAction(OverlayService.ACAO_BOLHA);
+            iniciarServico(servico);
+            Toast.makeText(this,
+                    "Kai ligado: fora do KORVIL, toque na bolinha para abrir o mesmo mini chat do Kai.",
+                    Toast.LENGTH_LONG).show();
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle("Kai flutuante")
+                    .setMessage("Para o Kai boiar por cima dos outros apps, o Android pede a permissão "
+                            + "\"exibir sobre outros apps\" para o Kai.")
+                    .setPositiveButton("Permitir", (d, w) -> {
+                        pediuPermissaoBolha = true;
+                        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(i);
+                    })
+                    .setNegativeButton("Agora não", null)
+                    .show();
+        }
+    }
+
+    /** Uma vez por versão: oferece deixar o Kai como assistente primário
+     *  do celular (ele confirma na tela oficial do Android). */
+    private void oferecerAssistentePrimario() {
+        if (Build.VERSION.SDK_INT < 29) return;
+        try {
+            android.app.role.RoleManager rm =
+                    (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
+            if (rm == null || !rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)
+                    || rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)) return;
+            android.content.SharedPreferences prefs =
+                    getSharedPreferences("korvil", MODE_PRIVATE);
+            if (prefs.getBoolean("assistentePedidoV16", false)) return;
+            prefs.edit().putBoolean("assistentePedidoV16", true).apply();
+            new AlertDialog.Builder(this)
+                    .setTitle("Kai assistente primário")
+                    .setMessage("Quer deixar o Kai como o assistente primário do celular, "
+                            + "no lugar do Gemini? Aí falar \"Kai\" ou arrastar da diagonal "
+                            + "para o meio chama ele. Você confirma uma vez na tela do Android.")
+                    .setPositiveButton("Escolher o Kai", (d, w) -> {
+                        try {
+                            startActivity(rm.createRequestRoleIntent(
+                                    android.app.role.RoleManager.ROLE_ASSISTANT));
+                        } catch (Exception e) {
+                            Toast.makeText(this, "Abre Configurações > Aplicativos > "
+                                    + "Aplicativos padrão > Assistente digital e escolhe o Kai.",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .setNegativeButton("Agora não", null)
+                    .setNeutralButton("Permissões do Kai", (d, w) ->
+                            startActivity(new Intent(this,
+                                    PermissoesActivity.class)))
+                    .show();
+        } catch (Exception ignorado) { }
+    }
+
+    private void iniciarServico(Intent i) {
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+        else startService(i);
+    }
+
+
+    /** Arrastar a bolha de dentro do app para qualquer lugar; solta grudando na borda mais perto. */
+    private void tornarArrastavel(final View v, final FrameLayout.LayoutParams lp,
+                                  final FrameLayout raiz) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float dx, dy, x0, y0;
+            boolean moveu;
+            @Override
+            public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        dx = e.getRawX() - view.getX();
+                        dy = e.getRawY() - view.getY();
+                        x0 = e.getRawX(); y0 = e.getRawY(); moveu = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (Math.abs(e.getRawX() - x0) + Math.abs(e.getRawY() - y0) > 12) moveu = true;
+                        if (moveu) {
+                            lp.gravity = Gravity.TOP | Gravity.START;
+                            lp.leftMargin = clamp((int) (e.getRawX() - dx), 0,
+                                    raiz.getWidth() - view.getWidth());
+                            lp.topMargin = clamp((int) (e.getRawY() - dy), 0,
+                                    raiz.getHeight() - view.getHeight());
+                            lp.rightMargin = 0; lp.bottomMargin = 0;
+                            view.setLayoutParams(lp);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!moveu) view.performClick();
+                        else {
+                            int meio = raiz.getWidth() / 2;
+                            lp.leftMargin = (lp.leftMargin + view.getWidth() / 2 < meio)
+                                    ? Ui.dp(MainActivity.this, 10)
+                                    : raiz.getWidth() - view.getWidth() - Ui.dp(MainActivity.this, 10);
+                            view.setLayoutParams(lp);
+                        }
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    private void entregarAnexo(Intent dados) {
+        new Thread(() -> {
+            try {
+                String nome = "arquivo"; String tipo = "application/octet-stream";
+                String conteudo = "";
+                Uri uri = dados.getData();
+                if (dados.getClipData() != null && dados.getClipData().getItemCount() > 0)
+                    uri = dados.getClipData().getItemAt(0).getUri();
+                if (uri != null) {
+                    tipo = getContentResolver().getType(uri);
+                    if (tipo == null) tipo = "application/octet-stream";
+                    try (android.database.Cursor c = getContentResolver()
+                            .query(uri, null, null, null, null)) {
+                        if (c != null && c.moveToFirst()) {
+                            int idx = c.getColumnIndex(
+                                    android.provider.OpenableColumns.DISPLAY_NAME);
+                            if (idx >= 0) nome = c.getString(idx);
+                        }
+                    }
+                    java.io.InputStream entrada = getContentResolver().openInputStream(uri);
+                    java.io.ByteArrayOutputStream saida = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int lidos; long total = 0;
+                    while ((lidos = entrada.read(buf)) > 0) {
+                        total += lidos;
+                        if (total > 8 * 1024 * 1024) break;
+                        saida.write(buf, 0, lidos);
+                    }
+                    entrada.close();
+                    if (tipo.startsWith("text/") || nome.matches(
+                            "(?i).*\\.(txt|md|html|js|css|json|csv)$")) {
+                        conteudo = new String(saida.toByteArray(), "UTF-8");
+                    } else {
+                        conteudo = "data:" + tipo + ";base64," + android.util.Base64
+                                .encodeToString(saida.toByteArray(),
+                                        android.util.Base64.NO_WRAP);
+                    }
+                } else if (dados.getExtras() != null
+                        && dados.getExtras().get("data") instanceof android.graphics.Bitmap) {
+                    android.graphics.Bitmap bmp =
+                            (android.graphics.Bitmap) dados.getExtras().get("data");
+                    java.io.ByteArrayOutputStream saida = new java.io.ByteArrayOutputStream();
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, saida);
+                    nome = "foto-da-camera.jpg"; tipo = "image/jpeg";
+                    conteudo = "data:image/jpeg;base64," + android.util.Base64
+                            .encodeToString(saida.toByteArray(), android.util.Base64.NO_WRAP);
+                }
+                String js = "window.__korvilAnexo&&window.__korvilAnexo('"
+                        + nome.replace("\\", "\\\\").replace("'", "\\'") + "','"
+                        + tipo + "','" + conteudo.replace("\\", "\\\\")
+                                .replace("'", "\\'").replace("\n", "\\n") + "')";
+                runOnUiThread(() -> {
+                    web.evaluateJavascript(js, null);
+                    if (TelaService.webTelinha != null)
+                        TelaService.webTelinha.evaluateJavascript(js, null);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Não consegui importar esse arquivo.", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+}

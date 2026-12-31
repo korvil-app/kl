@@ -1,0 +1,21 @@
+{
+ "repo": "kl",
+ "data": "2026-12-31",
+ "arquivos": [
+  "bibliotecas-todos-repos-v1/kloja/biblioteca-korvil/README.md",
+  "bibliotecas-todos-repos-v1/kloja/biblioteca-korvil/index.html",
+  "korvil-pesquisa-combinada-v1/repos/kloja/chamada-pesquisa.js",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/ArquivosProvider.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/Atualizador.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/ComandosKai.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/KaiAcessibilidadeService.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/KaiSessaoService.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/KaiWidgetProvider.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/KorvilTileService.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/MainActivity.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/OverlayService.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/PermissoesActivity.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/TelaService.java",
+  "korvil-versoes-apk-interno/versoes/apk/telinha/android/src/br/com/korvil/kl/telinha/Ui.java"
+ ]
+}
